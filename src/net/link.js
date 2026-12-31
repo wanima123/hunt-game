@@ -50,6 +50,7 @@ export class CoopLink {
     document.addEventListener('visibilitychange', this._onVis);
     addEventListener('pagehide', this._onHide);
     this.beat = setInterval(() => this._beat(), 1000);
+    this.greet = setInterval(() => this._hello(), 400);
   }
 
   async host() {
@@ -78,7 +79,7 @@ export class CoopLink {
   close() {
     if (this.closed) return;
     this.closed = true;
-    clearInterval(this.beat); clearTimeout(this.joinTimer);
+    clearInterval(this.beat); clearInterval(this.greet); clearTimeout(this.joinTimer);
     document.removeEventListener('visibilitychange', this._onVis);
     removeEventListener('pagehide', this._onHide);
     this._bye();
@@ -132,11 +133,14 @@ export class CoopLink {
     if (this.isHost && away > 2000 && this.peer?.open && !this.peer.disconnected) this.peer.disconnect();
   }
 
+  // The first message on a fresh channel can get lost: repeat the greeting until it is confirmed.
+  _hello() { if (this.conn && !this.greeted) this.send({ t: 'hello', v: PROTO, lo: this.o.loadout }); }
+
   _attach(c) {
     this.conn = c;
-    this.helloed = false;
+    this.helloed = this.greeted = false;
     const mine = (fn) => (...a) => { if (this.conn === c && !this.closed) fn(...a); };
-    c.on('open', mine(() => { this.lastRecv = performance.now(); this.send({ t: 'hello', v: PROTO, lo: this.o.loadout }); }));
+    c.on('open', mine(() => { this.lastRecv = performance.now(); this._hello(); }));
     c.on('data', mine((m) => this._recv(m)));
     c.on('close', mine(() => this._drop('closed')));
     c.on('error', mine(() => { if (this.ready) this._drop('closed'); else if (!this.isHost) this._fail('nat'); else this._drop('closed'); }));
@@ -148,13 +152,15 @@ export class CoopLink {
     this.lastRecv = performance.now();
     switch (m.t) {
       case 'hello':
-        if (this.helloed) return;
+        if (this.helloed) { this.send({ t: 'ok' }); return; }
         if (m.v !== PROTO) { this.send({ t: 'ver' }); if (this.isHost) setTimeout(() => this._drop('closed'), 300); else this._fail('version'); return; }
+        this.send({ t: 'ok' });
         this.helloed = this.ready = true;
         clearTimeout(this.joinTimer);
         this._status('ready');
         this.o.onReady?.(cleanLoadout(m.lo));
         return;
+      case 'ok': this.greeted = true; return;
       case 's': if (this.ready) this.o.onSnap?.(m); return;
       case 'p': if (Number.isFinite(m.c)) this.send({ t: 'q', c: m.c }); return;
       case 'q': if (Number.isFinite(m.c)) this.ping = num(performance.now() - m.c, 0, 9999, 0); return;

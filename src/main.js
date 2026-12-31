@@ -435,7 +435,7 @@ function mateJoined(lo, isHost) {
     coop = { sender: new PoseSender(player), mate: null, timer: setInterval(() => { if (link?.ready) link.send(coop.sender.packet(state.paused)); }, 50) };
   } else removeMate();
   coop.mate = new RemoteHunter(scene, world, lo);
-  hud.showBanner('仲間とつながりました', 2.4, 'small');
+  hud.showBanner(TOUCH ? '仲間とつながりました' : '仲間とつながりました（クリックで操作）', 2.4, 'small');
 }
 
 function removeMate() {
@@ -498,7 +498,7 @@ function startHunt(qid, testMode = false) {
   hud.setPrompt('');
   document.querySelector('#hud .boss .name').textContent = quest.monsterTitle || MONSTER.title;
   state.monsterName = (quest.monsterTitle || MONSTER.title).replace(/^.*?(錆竜|沼蛸|豪猿).*$/, '$1');
-  if (!TOUCH && !TEST) input.requestLock();
+  if (!TOUCH && !TEST && !field) input.requestLock(); // the co-op field opens without a click, which the browser requires
   hud.showBanner(quest.name || '狩猟開始', 2.2, 'small');
 }
 
