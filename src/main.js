@@ -19,6 +19,7 @@ import { makeNoise2D } from './core/noise.js';
 import { Profile, hasSave } from './meta/profile.js';
 import { CampUI } from './meta/camp.js';
 import { ResultUI, TitleUI } from './meta/result.js';
+import { InstallGuide } from './meta/install.js';
 import { rollRewards } from './meta/rewards.js';
 import { Carving } from './meta/carve.js';
 import { getQuest, MONSTER_BASE_HP } from './data/quests.js';
@@ -486,7 +487,8 @@ function menuCamera(now) {
 }
 
 const sound = (k) => { audioOn(); if (k === 'craft') sfx.partBreak?.(); };
-const titleUI = new TitleUI(document.getElementById('meta-title'), { hasSave: () => hasSave(), onStart: ({ continue: cont }) => { audioOn(); if (!cont) { profile.reset(); profile.save(); } titleUI.hide(); toCamp(); }, onSound: sound });
+const installGuide = new InstallGuide({ onSound: sound });
+const titleUI = new TitleUI(document.getElementById('meta-title'), { onInstall: installGuide.available ? () => installGuide.show() : null, hasSave: () => hasSave(), onStart: ({ continue: cont }) => { audioOn(); if (!cont) { profile.reset(); profile.save(); } titleUI.hide(); toCamp(); }, onSound: sound });
 const camp = new CampUI(document.getElementById('meta-camp'), profile, { onDepart: (qid) => { audioOn(); camp.hide(); startHunt(qid); }, onSound: sound, onTitle: () => { camp.hide(); state.phase = 'menu'; titleUI.show(); } });
 const resultUI = new ResultUI(document.getElementById('meta-result'), { onBack: () => toCamp(), onSound: sound });
 
@@ -531,7 +533,7 @@ touch?.show(false);
 addEventListener('keydown', (e) => { if (e.code === 'KeyH') document.getElementById('help').classList.toggle('show'); });
 
 if (TEST) startHunt(params.get('quest') || 'q2', true);
-else titleUI.show();
+else { titleUI.show(); installGuide.showFirstTime(); }
 
 requestAnimationFrame(frame);
 document.getElementById('loading')?.remove();

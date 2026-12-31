@@ -215,6 +215,7 @@ const CSS = `
 .mu-hint span b { color: var(--gold2); font-weight: 600; margin-right: 4px; }
 .mu-ver { position: absolute; right: calc(12px + var(--sr)); bottom: calc(8px + var(--sb)); font-size: 11px; color: var(--ink3); letter-spacing: .1em; }
 .mu-tap { animation: mu-pulse 1.8s ease-in-out infinite; }
+.mu-install { position: absolute; left: calc(12px + var(--sl)); top: calc(8px + var(--st)); min-height: 44px; padding: 0 14px; border: 1px solid rgba(244,234,216,.32); border-radius: 3px; background: rgba(0,0,0,.28); font-size: 13px !important; }
 @keyframes mu-pulse { 50% { box-shadow: 0 3px 10px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,230,170,.35), 0 0 22px rgba(255,190,90,.45); } }
 
 /* ---------- compact phones (short landscape) ---------- */

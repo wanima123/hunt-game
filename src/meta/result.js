@@ -1,7 +1,7 @@
 // ResultUI (after a hunt) and TitleUI (title screen).
 //   const res = new ResultUI(rootEl, { onBack() , onSound?(kind) });
 //   res.show({ quest, result, rewards, newlyUnlocked, firstClear });  res.hide();
-//   const title = new TitleUI(rootEl, { hasSave: () => bool, onStart({ continue }), touch?: bool, onSound? });
+//   const title = new TitleUI(rootEl, { hasSave: () => bool, onStart({ continue }), touch?: bool, onSound?, onInstall? });
 //   title.show(); title.hide();
 import { ITEMS, RARITY_COLORS, CURRENCY, MONSTER } from '../data/items.js';
 import { getQuest } from '../data/quests.js';
@@ -140,7 +140,8 @@ export class TitleUI {
       if (!b) return;
       const a = b.dataset.act;
       try { this.opts.onSound?.('tap'); } catch { /* ignore */ }
-      if (a === 'continue') this.opts.onStart?.({ continue: true });
+      if (a === 'install') this.opts.onInstall?.();
+      else if (a === 'continue') this.opts.onStart?.({ continue: true });
       else if (a === 'new') { if (this._hasSave()) { this.confirming = true; this.render(); } else this.opts.onStart?.({ continue: false }); }
       else if (a === 'new-yes') { this.confirming = false; this.opts.onStart?.({ continue: false }); }
       else if (a === 'new-no') { this.confirming = false; this.render(); }
@@ -163,7 +164,7 @@ export class TitleUI {
       ? `<span><b>左ドラッグ</b>移動</span><span><b>右ドラッグ</b>カメラ</span><span><b>斬・薙</b>攻撃</span><span><b>避</b>回避</span>`
       : `<span><b>WASD</b>移動</span><span><b>マウス</b>カメラ</span><span><b>左/右クリック</b>攻撃</span><span><b>Space</b>回避</span>`;
     this.root.innerHTML = `${BG}<div class="emb">${CREST}</div><h1>HUNT</h1><div class="sub">錆竜狩猟記</div>
-      <div class="mu-tbtns">${btns}</div>${this.confirming ? '' : `<div class="mu-hint">${hint}</div>`}<div class="mu-ver">PROTOTYPE · ${esc(MONSTER.title)}</div>`;
+      <div class="mu-tbtns">${btns}</div>${this.confirming ? '' : `<div class="mu-hint">${hint}</div>`}${this.opts.onInstall ? '<button type="button" class="mu-install" data-act="install">全画面で遊ぶ方法</button>' : ''}<div class="mu-ver">PROTOTYPE · ${esc(MONSTER.title)}</div>`;
   }
 
   show() { this.confirming = false; this.render(); this.root.hidden = false; }
