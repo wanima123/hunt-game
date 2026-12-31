@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Hunt Prototype</title>
+<style>
+  :root { --ink: #f4ead8; --accent: #e7b04a; --hp: #4fc36a; --red: #b8402f; --st: #e9c94a; }
+  html, body { overscroll-behavior: none; margin: 0; height: 100%; overflow: hidden; background: #1a1d17; font-family: 'Hiragino Sans', 'Yu Gothic', system-ui, sans-serif; color: var(--ink); }
+  /* The artifact skeleton pads :root by the safe-area insets; for a full-screen game that makes the page
+     taller than the viewport and it scrolls up (top of the HUD cut off). Pin everything to the viewport. */
+  :root { padding: 0 !important; height: 100%; overflow: hidden; }
+  body { position: fixed; inset: 0; }
+  #c { display: block; position: fixed; left: 0; top: 0; }
+  #vignette { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,0.45) 100%); }
+  #hud, #dmg { position: fixed; inset: 0; pointer-events: none; }
+  .bars { position: absolute; left: 28px; top: 24px; }
+  .bar { position: relative; height: 12px; margin-bottom: 7px; background: rgba(0,0,0,0.55); border: 2px solid rgba(240,225,190,0.55); border-radius: 2px; overflow: hidden; transition: width .3s; }
+  .bar .fill, .bar .red { position: absolute; left: 0; top: 0; bottom: 0; transition: width .12s; }
+  .hp .fill { background: linear-gradient(#7ee08f, var(--hp)); }
+  .hp .red { background: var(--red); transition: width .6s; }
+  .st { height: 8px; }
+  .st .fill { background: linear-gradient(#fff0a0, var(--st)); }
+  .st .fill.low { background: #e07a3a; }
+  .charge { position: absolute; left: 50%; bottom: 22%; transform: translateX(-50%); display: flex; gap: 10px; opacity: 0; transition: opacity .1s; }
+  .charge.show { opacity: 1; }
+  .charge span { width: 22px; height: 22px; transform: rotate(45deg); border: 2px solid rgba(255,220,160,.7); background: rgba(0,0,0,.4); transition: background .08s, box-shadow .08s; }
+  .charge span.on { background: var(--accent); box-shadow: 0 0 16px #ffb347; }
+  .items { position: absolute; right: 30px; bottom: 26px; text-align: center; }
+  .slot { position: relative; width: 58px; height: 58px; border: 2px solid rgba(240,225,190,.6); border-radius: 8px; background: rgba(0,0,0,.5); }
+  .potion { position: absolute; left: 18px; top: 12px; width: 22px; height: 30px; border-radius: 6px 6px 10px 10px; background: linear-gradient(#9cf3a9, #2f9a4a); box-shadow: inset 0 0 0 2px rgba(255,255,255,.35); }
+  .pc { position: absolute; right: 5px; bottom: 2px; font-size: 15px; }
+  .items small { opacity: .6; font-size: 11px; }
+  .lock { position: absolute; left: 0; top: 0; width: 34px; height: 34px; border: 2px solid #ffd27a; border-radius: 50%; box-shadow: 0 0 10px rgba(255,190,90,.7); display: none; }
+  .boss { position: absolute; left: 50%; top: 22px; transform: translateX(-50%); width: 420px; text-align: center; font-size: 13px; letter-spacing: .1em; text-shadow: 0 1px 3px #000; }
+  .boss .bar { height: 7px; margin-top: 4px; }
+  .mhp .fill { background: linear-gradient(#e26b4f, #9d2f22); }
+  .boss.rage .name { color: #ff7a5a; }
+  .banner { position: absolute; left: 50%; top: 32%; transform: translate(-50%, -50%) scale(.9); font-size: 44px; font-weight: 800; letter-spacing: .15em; opacity: 0; transition: opacity .25s, transform .25s; text-shadow: 0 2px 14px rgba(0,0,0,.8); white-space: nowrap; }
+  .banner.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  .banner.rage { color: #ff6a4a; } .banner.win { color: #ffd77a; } .banner.lose { color: #c9c2b5; font-size: 32px; }
+  .debug { position: absolute; left: 28px; top: 90px; font: 12px/1.5 ui-monospace, monospace; white-space: pre; background: rgba(0,0,0,.5); padding: 6px 8px; display: none; }
+  .dmg { position: absolute; left: 0; top: 0; font-weight: 800; font-size: 20px; color: #fff; text-shadow: 0 0 3px #000, 0 2px 4px #000; will-change: transform; }
+  .dmg.weak { color: #ffb24a; } .dmg.big { font-size: 28px; }
+  #overlay { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: radial-gradient(ellipse at center, rgba(20,22,16,.55), rgba(10,10,8,.9)); transition: opacity .3s; }
+  #overlay.hidden { opacity: 0; pointer-events: none; }
+  #overlay h1 { font-size: 54px; letter-spacing: .3em; margin: 0 0 6px; font-weight: 800; }
+  #overlay .sub { opacity: .7; letter-spacing: .2em; margin-bottom: 30px; }
+  #overlay .go { font-size: 18px; padding: 10px 28px; border: 1px solid rgba(240,225,190,.6); animation: pulse 1.6s infinite; }
+  @keyframes pulse { 50% { opacity: .45; } }
+  .controls { margin-top: 34px; display: grid; grid-template-columns: auto auto; gap: 4px 22px; font-size: 14px; opacity: .85; }
+  .controls b { color: var(--accent); font-weight: 600; text-align: right; }
+  #help { position: fixed; right: 24px; top: 24px; font-size: 12px; background: rgba(0,0,0,.55); padding: 10px 14px; display: none; line-height: 1.7; }
+  #help.show { display: block; }
+  /* ---- Touch controls ---- */
+  #touch { position: fixed; inset: 0; z-index: 5; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; }
+  #touch[hidden] { display: none; }
+  .tz { position: absolute; top: 0; bottom: 0; touch-action: none; }
+  .tz-left { left: 0; width: 45%; }
+  .tz-right { right: 0; width: 55%; }
+  .stick { position: absolute; width: 124px; height: 124px; margin: -62px 0 0 -62px; border-radius: 50%; border: 2px solid rgba(244,234,216,.35); background: rgba(0,0,0,.18); pointer-events: none; opacity: 0; transition: opacity .12s, border-color .12s; left: 120px; top: 70%; }
+  .stick.on { opacity: 1; }
+  .stick.sprint { border-color: var(--st); box-shadow: 0 0 18px rgba(233,201,74,.4); }
+  .knob { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; background: rgba(244,234,216,.55); box-shadow: 0 2px 8px rgba(0,0,0,.4); }
+  .tbtns { position: absolute; right: calc(18px + env(safe-area-inset-right, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); width: 270px; height: 250px; pointer-events: none; }
+  .tb { position: absolute; pointer-events: auto; touch-action: none; border-radius: 50%; border: 2px solid rgba(244,234,216,.55); background: rgba(16,18,14,.5); color: var(--ink); font: 700 26px/1 'Hiragino Mincho ProN', 'Yu Mincho', serif; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0; -webkit-tap-highlight-color: transparent; backdrop-filter: blur(2px); }
+  .tb small { font: 500 11px/1 system-ui, sans-serif; opacity: .7; margin-top: 4px; letter-spacing: .05em; }
+  .tb.down { background: rgba(231,176,74,.55); border-color: #ffd27a; transform: scale(.94); }
+  .tb-attack { width: 96px; height: 96px; right: 0; bottom: 0; font-size: 36px; border-color: rgba(231,176,74,.8); }
+  .tb-wide { width: 72px; height: 72px; right: 112px; bottom: 4px; }
+  .tb-roll { width: 76px; height: 76px; right: 8px; bottom: 112px; }
+  .tb-item { width: 56px; height: 56px; right: 128px; bottom: 104px; font-size: 20px; }
+  .tb-lock { width: 56px; height: 56px; right: 100px; bottom: 184px; font-size: 22px; }
+  .tb-lock.active { border-color: #ffd27a; color: #ffd27a; box-shadow: 0 0 12px rgba(255,190,90,.5); }
+  .tb-count { position: absolute; right: -2px; bottom: -2px; font: 700 12px/1 system-ui; background: #2f9a4a; border-radius: 9px; padding: 3px 6px; }
+  .tb-pause { position: absolute; right: calc(16px + env(safe-area-inset-right, 0px)); top: calc(14px + env(safe-area-inset-top, 0px)); width: 48px; height: 48px; border-radius: 50%; border: 2px solid rgba(244,234,216,.45); background: rgba(0,0,0,.35); color: var(--ink); font-size: 16px; pointer-events: auto; }
+  body.touch .items, body.touch #help, body.touch .controls.keys { display: none; }
+  body:not(.touch) .controls.pad { display: none; }
+  body.touch .bars { left: calc(20px + env(safe-area-inset-left, 0px)); top: calc(14px + env(safe-area-inset-top, 0px)); }
+  body.touch .bar.hp, body.touch .bar.st { max-width: 28vw; }
+  body.touch .boss { width: min(320px, 30vw); top: calc(14px + env(safe-area-inset-top, 0px)); font-size: 12px; }
+  body.touch .banner { font-size: 32px; }
+  body.touch #overlay h1 { font-size: 40px; }
+  body.touch .controls { margin-top: 20px; font-size: 13px; }
+  #rotate { position: fixed; inset: 0; z-index: 50; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: #1a1d17; text-align: center; letter-spacing: .1em; }
+  #rotate .phone { width: 46px; height: 80px; border: 3px solid var(--ink); border-radius: 9px; animation: tilt 2s ease-in-out infinite; }
+  @keyframes tilt { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
+  @media (orientation: portrait) { body.touch #rotate { display: flex; } }
+  @media (prefers-reduced-motion: reduce) { #rotate .phone { animation: none; transform: rotate(-90deg); } }
+  #overlay { z-index: 10; }
+  /* carve context button + prompt + menus */
+  .tb-item.ctx { border-color: #ffd27a; color: #ffd27a; box-shadow: 0 0 14px rgba(255,190,90,.55); background: conic-gradient(rgba(231,176,74,.55) calc(var(--prog, 0) * 360deg), rgba(16,18,14,.55) 0); }
+  .prompt { position: absolute; left: 50%; bottom: 26%; transform: translateX(-50%); padding: 6px 14px; background: rgba(0,0,0,.55); border: 1px solid rgba(240,225,190,.5); font-size: 15px; letter-spacing: .08em; }
+  .prompt[hidden] { display: none; }
+  .banner.small { font-size: 22px; top: 22%; }
+  body.touch .banner.small { font-size: 18px; }
+  #meta-title, #meta-camp, #meta-result { position: fixed; inset: 0; z-index: 20; }
+  #meta-title[hidden], #meta-camp[hidden], #meta-result[hidden], #hud[hidden] { display: none; }
+  #overlay .go { display: none; }
+  .pause-actions { display: flex; gap: 14px; margin-top: 6px; }
+  .pbtn { min-width: 150px; min-height: 48px; padding: 0 20px; font: 600 16px/1 inherit; font-family: inherit; color: var(--ink); background: rgba(16,18,14,.6); border: 1px solid rgba(240,225,190,.6); letter-spacing: .12em; cursor: pointer; }
+  .pbtn.resume { border-color: var(--accent); color: #ffd98f; }
+  .pbtn.warn { border-color: #d0614a; color: #ff9c86; }
+  .pbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  body[data-weapon="swordshield"] .w-gs, body:not([data-weapon="swordshield"]) .w-ss { display: none; }
+  .mm { position: fixed; right: calc(16px + env(safe-area-inset-right, 0px)); top: calc(14px + env(safe-area-inset-top, 0px)); width: 150px; z-index: 4; pointer-events: none; }
+  .mm canvas { display: block; border-radius: 10px; background: rgba(10,12,8,.55); border: 1px solid rgba(240,225,190,.4); }
+  .mm { position: fixed; }
+  .mm-area { position: absolute; left: 0; right: 0; bottom: 0; padding: 3px 4px; text-align: center; font-size: 11px; letter-spacing: .04em; background: linear-gradient(transparent, rgba(0,0,0,.7)); border-radius: 0 0 10px 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body.touch .mm { width: 108px; right: calc(74px + env(safe-area-inset-right, 0px)); }
+  body.touch .mm-area { font-size: 10px; }
+  .mm[hidden] { display: none; }
+  /* Perfect-evade flash: cool blue edge glow that fades out. */
+  #pd-flash { position: fixed; inset: 0; pointer-events: none; z-index: 6; opacity: 0;
+    background: radial-gradient(ellipse at center, rgba(120,200,255,0) 45%, rgba(90,180,255,.55) 100%);
+    box-shadow: inset 0 0 60px 10px rgba(110,200,255,.7); }
+  #pd-flash.on { animation: pdflash .6s ease-out; }
+  @keyframes pdflash { 0% { opacity: 1; } 100% { opacity: 0; } }
+  #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: #1a1d17; letter-spacing: .3em; }
+  @media (max-height: 430px) {
+    .tbtns { transform: scale(.72); transform-origin: right bottom; }
+    /* Landscape phones: the host viewer reports a large top inset (for its own buttons); pin the HUD to the real top edge. */
+    body.touch .bars { top: 8px; left: 22px; }
+    body.touch .boss { top: 6px; width: 26vw; }
+    body.touch .mm { top: 8px; width: 84px; }
+    .tb-pause { top: 8px !important; }
+    body.touch .banner.small { top: 30%; }
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="vignette"></div>
+<div id="dmg"></div>
+<div id="hud"></div>
+<div id="pd-flash"></div>
+<div id="help">左クリック長押し：溜め斬り / 右クリック・F：なぎ払い<br>Space：回避 / Shift：ダッシュ / Q・ホイール押込：ロックオン<br>R：回復薬 / @ (`)：デバッグ表示</div>
+<div id="overlay">
+  <h1>HUNT</h1>
+  <div class="sub">PROTOTYPE · M1 戦闘テスト</div>
+  <div class="go">クリックで開始</div>
+  <div class="pause-actions">
+    <button class="pbtn resume" type="button">再開する</button>
+    <button class="pbtn retire" type="button">リタイア</button>
+  </div>
+  <div class="controls pad">
+    <b>左側をドラッグ</b><span>移動（端まで倒すとダッシュ）</span>
+    <b>右側をドラッグ</b><span>カメラ</span>
+    <b class="w-gs">斬</b><span class="w-gs">縦斬り（長押しで溜め・3段階）</span>
+    <b class="w-gs">薙</b><span class="w-gs">なぎ払い</span>
+    <b class="w-ss">斬</b><span class="w-ss">連続斬り（長押しでジャンプ斬り）</span>
+    <b class="w-ss">盾</b><span class="w-ss">盾攻撃（長押しでガード）</span>
+    <b>避</b><span>回避（無敵時間あり）</span>
+    <b>◎ / 薬</b><span>ロックオン / 回復薬</span>
+  </div>
+  <div class="controls keys">
+    <b>WASD</b><span>移動　（Shift：ダッシュ）</span>
+    <b>マウス</b><span>カメラ</span>
+    <b class="w-gs">左クリック</b><span class="w-gs">縦斬り（長押しで溜め・3段階）</span>
+    <b class="w-gs">右クリック / F</b><span class="w-gs">なぎ払い</span>
+    <b class="w-ss">左クリック</b><span class="w-ss">連続斬り（長押しでジャンプ斬り）</span>
+    <b class="w-ss">右クリック / F</b><span class="w-ss">盾攻撃（長押しでガード）</span>
+    <b>Space</b><span>回避（無敵時間あり）</span>
+    <b>Q</b><span>ロックオン</span>
+    <b>R</b><span>回復薬</span>
+    <b>H</b><span>操作説明の表示</span>
+  </div>
+</div>
+<div id="minimap" class="mm"></div>
+<div id="touch" hidden></div>
+<div id="meta-title" hidden></div>
+<div id="meta-camp" hidden></div>
+<div id="meta-result" hidden></div>
+<div id="rotate"><div class="phone"></div><div>横向きにしてプレイしてください</div></div>
+<div id="loading">LOADING…</div>
+<script type="importmap">{ "imports": { "three": "./lib/three.module.min.js" } }</script>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
