@@ -20,6 +20,9 @@ import { Profile, hasSave } from './meta/profile.js';
 import { CampUI } from './meta/camp.js';
 import { ResultUI, TitleUI } from './meta/result.js';
 import { InstallGuide } from './meta/install.js';
+import { CoopUI } from './meta/coop.js';
+import { CoopLink } from './net/link.js';
+import { PoseSender, RemoteHunter, NoMonster } from './net/remote.js';
 import { rollRewards } from './meta/rewards.js';
 import { Carving } from './meta/carve.js';
 import { getQuest, MONSTER_BASE_HP } from './data/quests.js';
@@ -67,6 +70,7 @@ const MAX_FAINTS = 3;
 function addTrauma(x) { cam.trauma = Math.min(1, cam.trauma + x); }
 
 function toggleLock() {
+  if (coop) { hud.showBanner('ここにモンスターはいません', 1.2, 'small'); return; }
   const canLock = !monster.dead && (player.pos.distanceTo(monster.pos) < 70 || state.spotted);
   if (!cam.locked && !canLock && !monster.dead) hud.showBanner(`近くに${state.monsterName || '錆竜'}がいない`, 1.2, 'small');
   cam.locked = !cam.locked && canLock;
@@ -284,10 +288,11 @@ function simTick() {
   if (!carvingBusy) player.update({ input, camYaw: cam.yaw, lockTarget: cam.locked ? monster.lockPoint : null });
   else player.carvePose?.(1 - carving.busy / 54);
   monster.update(player);
-  const evts = combat.step(player, monster, rng, world);
+  const evts = coop ? [] : combat.step(player, monster, rng, world);
   player.root.position.copy(player.pos);
   handleEvents();
   handleCombat(evts);
+  coop?.sender.tick();
   // Footstep sounds (by locomotion phase)
   if (player.state === 'move' && player.speed > 1) {
     const ph = Math.floor(player.phase / Math.PI);
@@ -334,6 +339,7 @@ function frame(now) {
     world.events.length = 0;
   }
   followSun(player.pos);
+  if (coop) updateMate(dt);
   // Lock-on reticle (screen space)
   let lockScreen = null;
   if (cam.locked) {
@@ -344,7 +350,7 @@ function frame(now) {
   hud.update(player, monster, lockScreen, dt, state.debug);
   touch?.update(player, cam.locked);
   if (monster.aware) state.spotted = true;
-  minimap.update(player, monster, state.spotted);
+  minimap.update(player, monster, state.spotted, coop?.mate?.visible ? coop.mate : null);
   if (state.debug) {
     const fps = 1 / (fpsHist.reduce((a, b) => a + b, 0) / fpsHist.length);
     hud.setDebug(`FPS ${fps.toFixed(0)} | draw ${renderer.info.render.calls} | tris ${(renderer.info.render.triangles / 1000).toFixed(0)}k\n` +
@@ -380,32 +386,105 @@ setInterval(() => { unscroll(); const vv = window.visualViewport; if (vv && Math
 const overlay = document.getElementById('overlay');
 const SPAWN = new THREE.Vector3(0, 0, -30);
 
+function disposeActor(c) {
+  scene.remove(c);
+  c.traverse((o) => {
+    o.geometry?.dispose?.();
+    const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+    for (const m of mats) m.dispose?.();
+  });
+}
+
 function clearActors() {
   for (const c of [...scene.children]) {
     if (sceneBaseline.has(c)) continue;
-    scene.remove(c);
-    c.traverse((o) => {
-      o.geometry?.dispose?.();
-      const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
-      for (const m of mats) m.dispose?.();
-    });
+    disposeActor(c);
   }
   player = monster = null; carving = null;
 }
 
+// ---- Co-op field (prototype): two hunters see each other; no monster, no rewards, nothing is saved. ----
+const COOP_FIELD = { id: 'coop', name: '協力の広場', monsterTitle: '', timeLimitSec: Infinity };
+const MATE_SOUND = { roll: (d) => sfx.roll(d), swing: (d) => sfx.swing(1.4, d), release: (d) => sfx.swing(1.5, d), arrowShot: (d) => sfx.swing(0.45, d) };
+const mateTag = document.getElementById('mate-tag');
+let coop = null, link = null; // coop: { sender, mate, timer } while in the field
+
+function openLink(start) {
+  link?.close();
+  const l = link = new CoopLink({
+    loadout: profile.getLoadout(),
+    onStatus: (s, d) => { if (l === link) coopUI.status(s, d); },
+    onReady: (lo) => { if (l === link) mateJoined(lo, l.isHost); },
+    onSnap: (m) => { if (l === link) coop?.mate?.push(m); },
+    onGone: (why) => {
+      if (l !== link || !coop) return;
+      removeMate();
+      hud.showBanner(why === 'left' ? '仲間が広場を出ました' : '仲間との通信が切れました', 3, 'small');
+    },
+  });
+  start(l);
+}
+
+function mateJoined(lo, isHost) {
+  if (!coop) {
+    coopUI.hide(); camp.hide();
+    startHunt('coop');
+    // Stand side by side.
+    const side = isHost ? -1.3 : 1.3;
+    player.pos.x += Math.cos(player.yaw) * side; player.pos.z -= Math.sin(player.yaw) * side;
+    coop = { sender: new PoseSender(player), mate: null, timer: setInterval(() => { if (link?.ready) link.send(coop.sender.packet(state.paused)); }, 50) };
+  } else removeMate();
+  coop.mate = new RemoteHunter(scene, world, lo);
+  hud.showBanner('仲間とつながりました', 2.4, 'small');
+}
+
+function removeMate() {
+  const m = coop?.mate;
+  if (!m) return;
+  coop.mate = null; mateTag.hidden = true;
+  for (const o of [m.h.root, m.trail.mesh, m.h.arrows?.group]) if (o) disposeActor(o);
+}
+
+function leaveCoop() {
+  if (coop) { clearInterval(coop.timer); coop = null; }
+  mateTag.hidden = true;
+  link?.close(); link = null;
+}
+
+const _tagV = new THREE.Vector3();
+function updateMate(dt) {
+  const m = coop.mate;
+  if (!m) return;
+  m.update(dt);
+  const d = player.pos.distanceTo(m.pos);
+  for (const e of m.events.splice(0)) {
+    MATE_SOUND[e]?.(d);
+    if (e === 'roll') dust(m.pos, 4);
+    if (e === 'heal') particles.burst(_tagV.set(m.pos.x, m.pos.y + 1, m.pos.z), 24, { color: COL.heal, speed: 2, size: 0.15, life: 0.9, grav: -2 });
+  }
+  const v = _tagV.set(m.pos.x, m.pos.y + 2.25, m.pos.z).project(camera);
+  const show = m.visible && v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05;
+  mateTag.hidden = !show;
+  if (!show) return;
+  mateTag.style.transform = `translate(${((v.x * 0.5 + 0.5) * innerWidth).toFixed(1)}px, ${((-v.y * 0.5 + 0.5) * innerHeight).toFixed(1)}px) translate(-50%, -100%)`;
+  const text = link?.silentFor > 2500 ? '仲間　通信待ち' : m.paused ? '仲間　一時停止中' : `仲間　${Math.round(d)}m・${Math.round(link?.ping || 0)}ms`;
+  if (mateTag.textContent !== text) mateTag.textContent = text;
+}
+
 function startHunt(qid, testMode = false) {
   clearActors();
-  quest = getQuest(qid) || getQuest('q2') || { id: 'test', timeLimitSec: 3000, monster: { hpMul: 1, dmgMul: 1 } };
+  const field = qid === COOP_FIELD.id;
+  quest = field ? COOP_FIELD : getQuest(qid) || getQuest('q2') || { id: 'test', timeLimitSec: 3000, monster: { hpMul: 1, dmgMul: 1 } };
   // Not saved here: if the page dies mid-hunt the last save still owns the items.
-  pouch = testMode ? { potion: 5 } : profile.packPouch();
+  pouch = testMode || field ? { potion: 5 } : profile.packPouch();
   player = testMode ? new Hunter(scene, world) : new Hunter(scene, world, profile.getLoadout());
   player.potions = pouch.potion ?? 0;
   const sp = world.spawn || { x: SPAWN.x, z: SPAWN.z, yaw: 0 };
   SPAWN.set(sp.x, 0, sp.z);
   player.pos.copy(SPAWN); player.yaw = sp.yaw || 0;
-  monster = quest.monsterType === 'octo' ? new OctoMonster(scene, world) : quest.monsterType === 'ape' ? new ApeMonster(scene, world) : new Monster(scene, world);
+  monster = field ? new NoMonster() : quest.monsterType === 'octo' ? new OctoMonster(scene, world) : quest.monsterType === 'ape' ? new ApeMonster(scene, world) : new Monster(scene, world);
   const m = quest.monster || {};
-  monster.maxHp = monster.hp = Math.round(MONSTER_BASE_HP * (m.hpMul ?? 1));
+  if (!field) monster.maxHp = monster.hp = Math.round(MONSTER_BASE_HP * (m.hpMul ?? 1));
   monster.dmgMul = m.dmgMul ?? 1;
   if (m.startEnraged) { monster.aware = true; monster.enraged = 60 * 45; }
   combat = new Combat();
@@ -441,6 +520,7 @@ function faint() {
 
 function finish(win, reason) {
   if (state.ended) return;
+  if (coop) { if (!TOUCH && document.pointerLockElement) document.exitPointerLock(); toCamp(); return; }
   state.ended = true;
   if (!win) hud.showBanner(reason === 'time' ? '時間切れ…' : reason === 'retire' ? 'リタイアしました' : 'クエスト失敗…', 2.4, 'lose');
   const result = { win, reason, timeSec: state.huntTime, broken: { ...monster.broken, tail: !!(monster.broken.tail || monster.broken.arm) }, carves: carving?.carved || [] };
@@ -461,6 +541,7 @@ function finish(win, reason) {
 }
 
 function toCamp() {
+  leaveCoop();
   resultUI.hide(); titleUI.hide();
   clearActors();
   state.phase = 'camp'; state.started = false; state.ended = false;
@@ -487,23 +568,25 @@ function menuCamera(now) {
 }
 
 const sound = (k) => { audioOn(); if (k === 'craft') sfx.partBreak?.(); };
+let invited = params.get('room'); // opened from a friend's link: ?room=1234
+const coopUI = new CoopUI(document.getElementById('meta-coop'), { onHost: () => { audioOn(); openLink((l) => l.host()); }, onJoin: (code) => { audioOn(); openLink((l) => l.join(code)); }, onCancel: () => { link?.close(); link = null; }, onSound: sound });
 const installGuide = new InstallGuide({ onSound: sound });
-const titleUI = new TitleUI(document.getElementById('meta-title'), { onInstall: installGuide.available ? () => installGuide.show() : null, hasSave: () => hasSave(), onStart: ({ continue: cont }) => { audioOn(); if (!cont) { profile.reset(); profile.save(); } titleUI.hide(); toCamp(); }, onSound: sound });
-const camp = new CampUI(document.getElementById('meta-camp'), profile, { onDepart: (qid) => { audioOn(); camp.hide(); startHunt(qid); }, onSound: sound, onTitle: () => { camp.hide(); state.phase = 'menu'; titleUI.show(); } });
+const titleUI = new TitleUI(document.getElementById('meta-title'), { onInstall: installGuide.available ? () => installGuide.show() : null, hasSave: () => hasSave(), onStart: ({ continue: cont }) => { audioOn(); if (!cont) { profile.reset(); profile.save(); } titleUI.hide(); toCamp(); if (invited) { coopUI.show(invited); invited = null; } }, onSound: sound });
+const camp = new CampUI(document.getElementById('meta-camp'), profile, { onDepart: (qid) => { audioOn(); camp.hide(); startHunt(qid); }, onSound: sound, onCoop: () => coopUI.show(), onTitle: () => { camp.hide(); state.phase = 'menu'; titleUI.show(); } });
 const resultUI = new ResultUI(document.getElementById('meta-result'), { onBack: () => toCamp(), onSound: sound });
 
 const resumeBtn = overlay.querySelector('.pbtn.resume'), retireBtn = overlay.querySelector('.pbtn.retire');
 let retireArmed = false;
 function setRetireLabel() {
   const won = monster?.dead;
-  retireBtn.textContent = won ? '拠点へ帰還' : retireArmed ? '本当にリタイア？' : 'リタイア';
+  retireBtn.textContent = coop ? '拠点へ帰還' : won ? '拠点へ帰還' : retireArmed ? '本当にリタイア？' : 'リタイア';
   retireBtn.classList.toggle('warn', retireArmed && !won);
 }
 retireBtn.addEventListener('click', (e) => {
   e.stopPropagation();
   if (state.phase !== 'hunt' || state.ended) return;
   if (monster?.dead) { overlay.classList.add('hidden'); state.paused = false; carving?.finish(); finish(true, 'return'); return; }
-  if (!retireArmed) { retireArmed = true; setRetireLabel(); return; }
+  if (!coop && !retireArmed) { retireArmed = true; setRetireLabel(); return; }
   retireArmed = false; overlay.classList.add('hidden'); state.paused = false; finish(false, 'retire');
 });
 resumeBtn.addEventListener('click', (e) => { e.stopPropagation(); resume(); });
@@ -541,5 +624,5 @@ document.getElementById('loading')?.remove();
 // Test / debug handle (getters: actors are recreated per hunt).
 window.__game = {
   post, touch, THREE, input, state, cam, camera, renderer, scene, hud, world, simTick, profile, startHunt, toCamp, finish,
-  get player() { return player; }, get monster() { return monster; }, get combat() { return combat; }, get carving() { return carving; },
+  get player() { return player; }, get coop() { return coop; }, get link() { return link; }, get monster() { return monster; }, get combat() { return combat; }, get carving() { return carving; },
 };

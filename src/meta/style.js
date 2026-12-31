@@ -60,6 +60,8 @@ const CSS = `
 .mu-title b { font: 700 19px var(--mincho); letter-spacing: .2em; text-shadow: 0 2px 6px rgba(0,0,0,.8); }
 .mu-title span { font-size: 12px; color: var(--ink3); letter-spacing: .12em; }
 .mu-top .sp { flex: 1; }
+.mu-coop { flex: none; min-height: 40px; padding: 0 12px; border: 1px solid rgba(127,211,234,.55); border-radius: 3px; background: rgba(24,58,68,.6); color: #d6f3fb !important; font-size: 13px !important; white-space: nowrap; } .mu-coop small { margin-left: 6px; font-size: 11px; opacity: .75; }
+.mu-title { white-space: nowrap; } @media (max-width: 760px) { .mu-top .mu-title { display: none; } }
 .mu-chip { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px 0 8px; border-radius: 18px; background: rgba(0,0,0,.4); border: 1px solid rgba(244,234,216,.16); font-size: 13px; white-space: nowrap; }
 .mu-chip b { font-size: 15px; color: var(--gold2); font-variant-numeric: tabular-nums; }
 .mu-chip .lbl { color: var(--ink3); font-size: 12px; }

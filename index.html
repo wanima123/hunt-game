@@ -119,6 +119,8 @@
   body.touch .mm { width: 108px; right: calc(74px + env(safe-area-inset-right, 0px)); }
   body.touch .mm-area { font-size: 10px; }
   .mm[hidden] { display: none; }
+  #mate-tag { position: fixed; left: 0; top: 0; z-index: 3; pointer-events: none; padding: 2px 8px; border-radius: 10px; background: rgba(0,0,0,.5); border: 1px solid rgba(127,211,234,.6); color: #d6f3fb; font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  #mate-tag[hidden] { display: none; }
   /* Perfect-evade flash: cool blue edge glow that fades out. */
   #pd-flash { position: fixed; inset: 0; pointer-events: none; z-index: 6; opacity: 0;
     background: radial-gradient(ellipse at center, rgba(120,200,255,0) 45%, rgba(90,180,255,.55) 100%);
@@ -180,6 +182,8 @@
 <div id="meta-title" hidden></div>
 <div id="meta-camp" hidden></div>
 <div id="meta-result" hidden></div>
+<div id="meta-coop" hidden></div>
+<div id="mate-tag" hidden></div>
 <div id="rotate"><div class="phone"></div><div>横向きにしてプレイしてください</div></div>
 <div id="loading">LOADING…</div>
 <script type="importmap">{ "imports": { "three": "./lib/three.module.min.js" } }</script>

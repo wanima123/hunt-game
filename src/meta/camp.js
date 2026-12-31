@@ -1,5 +1,5 @@
 // CampUI — the hub between hunts (quest board / smithy / equipment / item box).
-//   const camp = new CampUI(rootEl, profile, { onDepart(questId), onSound?(kind), onTitle?() });
+//   const camp = new CampUI(rootEl, profile, { onDepart(questId), onSound?(kind), onTitle?(), onCoop?() });
 //   camp.show(); camp.hide();
 // Saves the profile after every change it makes (craft / equip / buy / mix).
 import { ITEMS, ITEM_ORDER, SHOP, MIX, RARITY_COLORS, MONSTER, CURRENCY } from '../data/items.js';
@@ -43,6 +43,7 @@ export class CampUI {
         <div class="mu-title"><b>狩人の拠点</b><span>渓谷のふもと・宿営地</span></div>
         <span class="sp"></span>
         <span class="mu-warn" data-r="warn" hidden>⚠ 保存できません（記録はこの間だけ）</span>
+        <button type="button" class="mu-coop" data-act="coop">協力プレイ<small>試作</small></button>
         <span class="mu-chip" data-r="eq"></span>
         <span class="mu-chip" data-r="money"></span>
       </header>
@@ -101,6 +102,7 @@ export class CampUI {
       case 'cat':
         if (this.tab === 'smith') this.smithCat = id; else this.equipCat = id;
         this.sel[this.tab] = null; this.confirm = null; this.justCrafted = null; this._sound('tab'); this.render(true); return;
+      case 'coop': this._sound('tap'); this.opts.onCoop?.(); return;
       case 'cancel': this.confirm = null; this._sound('tap'); this._renderDetail(); return;
       case 'ask': this.confirm = { kind: b.dataset.kind, id }; this._sound('tap'); this._renderDetail(); return;
       case 'depart': {

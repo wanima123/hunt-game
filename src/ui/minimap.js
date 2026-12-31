@@ -72,7 +72,7 @@ export class Minimap {
     }
     this.base = c;
   }
-  update(player, monster, showMonster) {
+  update(player, monster, showMonster, mate) {
     const g = this.ctx, W = this.world;
     if (!this.base || !player) return;
     g.clearRect(0, 0, this.canvas.width, this.canvas.height);
@@ -84,6 +84,11 @@ export class Minimap {
       g.fillStyle = monster.dead ? '#8a8378' : monster.enraged > 0 ? '#ff5a3a' : '#d9773f';
       g.fill(); g.strokeStyle = '#1a1208'; g.lineWidth = 1.5 * d; g.stroke();
       if (monster.state === 'sleep') { g.fillStyle = INK; g.font = `700 ${Math.round(9 * d)}px system-ui`; g.fillText('z', mx + 7 * d, my - 6 * d); }
+    }
+    if (mate) {
+      const [hx, hy] = this._map(mate.pos.x, mate.pos.z);
+      g.beginPath(); g.arc(hx, hy, 4 * d, 0, Math.PI * 2);
+      g.fillStyle = '#7fd3ea'; g.fill(); g.strokeStyle = '#1a1208'; g.lineWidth = 1.2 * d; g.stroke();
     }
     // Hunter arrow (yaw 0 = +z = up on the map)
     const [px, py] = this._map(player.pos.x, player.pos.z);
