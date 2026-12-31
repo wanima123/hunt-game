@@ -43,7 +43,7 @@ export class CampUI {
         <div class="mu-title"><b>狩人の拠点</b><span>渓谷のふもと・宿営地</span></div>
         <span class="sp"></span>
         <span class="mu-warn" data-r="warn" hidden>⚠ 保存できません（記録はこの間だけ）</span>
-        <button type="button" class="mu-coop" data-act="coop">協力プレイ<small>試作</small></button>
+        <button type="button" class="mu-coop" data-act="coop">マルチプレイ<small>試作</small></button>
         <span class="mu-chip" data-r="eq"></span>
         <span class="mu-chip" data-r="money"></span>
       </header>

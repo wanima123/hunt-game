@@ -1,11 +1,11 @@
 // CoopLink: two browsers connected directly (WebRTC through PeerJS), found by a 4-digit room code.
-//   const link = new CoopLink({ loadout, onStatus(status, detail), onReady(mateLoadout), onSnap(packet), onGone(reason) });
+//   const link = new CoopLink({ loadout, onStatus(status, detail), onReady(mateLoadout), onSnap(packet), onHit(m), onResult(m), onGone(reason) });
 //   await link.host() | link.join('1234');  link.send(packet);  link.close();
 // status: 'opening' | 'waiting' (detail = code) | 'joining' | 'ready' | 'error' (detail = message key)
 // Everything that arrives is untrusted input: it is validated here or in remote.js before use.
 import { WEAPON_MODULES } from '../player/weapons/index.js';
 
-export const PROTO = 1; // raise when the packet format changes: both sides must run the same version
+export const PROTO = 2; // raise when the packet format changes: both sides must run the same version
 const PREFIX = `hunt-sabiryu-v1-`;
 const JOIN_TIMEOUT = 20000, SILENCE = 15000;
 
@@ -162,6 +162,8 @@ export class CoopLink {
         return;
       case 'ok': this.greeted = true; return;
       case 's': if (this.ready) this.o.onSnap?.(m); return;
+      case 'h': if (this.ready) this.o.onHit?.(m); return;
+      case 'r': if (this.ready) this.o.onResult?.(m); return;
       case 'p': if (Number.isFinite(m.c)) this.send({ t: 'q', c: m.c }); return;
       case 'q': if (Number.isFinite(m.c)) this.ping = num(performance.now() - m.c, 0, 9999, 0); return;
       case 'bye': this._drop('left'); return;

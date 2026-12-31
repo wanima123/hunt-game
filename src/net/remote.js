@@ -1,11 +1,11 @@
 // Shows the partner: packs this hunter's pose ~20 times a second and plays the partner's back smoothly.
-//   packet: { t:'s', q: seq, c: sender ms, p: [x, z, yaw], r: [joint angles], f: flags, g: glow, e: [events], a: [arrows] }
+//   packet: { t:'s', q: seq, c: sender ms, p: [x, z, yaw], r: [joint angles], f: flags, g: glow, e: [events], a: [arrows], h: [hp %, times defeated] }
 import * as THREE from 'three';
 import { Hunter } from '../player/hunter.js';
 import { Trail } from '../render/fx.js';
 import { wrapAngle, lerp } from '../core/mathx.js';
 
-const F = { draw: 1, swing: 2, paused: 4, strong: 8 };
+const F = { draw: 1, swing: 2, paused: 4, strong: 8, dead: 16 };
 export const EVENTS = ['roll', 'swing', 'release', 'arrowShot', 'heal'];
 const HIPS_POS = 'hips@p';
 const DELAY = 110; // ms behind the partner: room for late packets
@@ -23,14 +23,14 @@ export class PoseSender {
     if (h.arrows) for (const a of h.arrows.list) if (a.active && a.id > this.seen && this.arrows.length < 8) this.arrows.push([a.id, a.pos.x, a.pos.y, a.pos.z, a.vel.x, a.vel.y, a.vel.z].map((v, i) => (i ? Math.round(v * 100) : v)));
     if (this.arrows.length) this.seen = Math.max(this.seen, ...this.arrows.map((a) => a[0]));
   }
-  packet(paused) {
+  packet(paused, losses = 0) {
     const h = this.player, pose = h.rig.current, r = [];
     for (const n of this.names) { const v = pose[n]; r.push(v ? r3(wrapAngle(v[0])) : 0, v ? r3(wrapAngle(v[1])) : 0, v ? r3(wrapAngle(v[2])) : 0); }
     const hp = pose[HIPS_POS] || [0, 0, 0];
     r.push(r3(hp[0]), r3(hp[1]), r3(hp[2]));
     const draw = h.weaponType === 'bow' && h.state === 'attack' && h.moveId === 'aim' && h.f >= 4;
     const msg = { t: 's', q: ++this.seq, c: Math.round(performance.now()), p: [Math.round(h.pos.x * 100), Math.round(h.pos.z * 100), r3(wrapAngle(h.yaw))], r,
-      f: (draw ? F.draw : 0) | (this.swing ? F.swing : 0) | (this.swing === 2 ? F.strong : 0) | (paused ? F.paused : 0), g: Math.round((h.glowMat?.opacity || 0) * 100) };
+      f: (draw ? F.draw : 0) | (this.swing ? F.swing : 0) | (this.swing === 2 ? F.strong : 0) | (paused ? F.paused : 0) | (h.dead ? F.dead : 0), h: [Math.ceil(h.hp / h.maxHp * 100), losses], g: Math.round((h.glowMat?.opacity || 0) * 100) };
     if (this.ev.length) msg.e = this.ev;
     if (this.arrows.length) msg.a = this.arrows.map((a) => a.slice(1));
     this.ev = []; this.arrows = []; this.swing = 0;
@@ -47,11 +47,13 @@ export class RemoteHunter {
     this.trail = new Trail(scene);
     this.names = Object.keys(this.h.rig.joints);
     this.h.root.visible = false; // until the first position arrives
-    this.buf = []; this.offset = null; this.events = []; this.paused = false; this.acc = 0;
+    this.buf = []; this.offset = null; this.events = []; this.paused = false; this.dead = false; this.hp = 100; this.losses = 0; this.acc = 0;
     this._o = new THREE.Vector3(); this._d = new THREE.Vector3();
   }
   get pos() { return this.h.pos; }
   get yaw() { return this.h.yaw; }
+  // The sender's clock time that is on screen right now.
+  playTime() { return this.offset === null ? null : performance.now() - this.offset - DELAY; }
   get visible() { return this.h.root.visible; }
 
   push(m) {
@@ -63,6 +65,8 @@ export class RemoteHunter {
     }
     const last = this.buf[this.buf.length - 1];
     if (last && m.q <= last.q) return; // arrived out of order
+    if (ints(m.h, 2)) { this.hp = Math.min(100, Math.max(0, m.h[0])); this.losses = Math.max(this.losses, Math.floor(m.h[1])); }
+    this.dead = !!(m.f & F.dead);
     // Clock offset between the phones: the fastest packet counts, drifting slowly to follow changes.
     const off = performance.now() - m.c;
     this.offset = this.offset === null || off < this.offset || off > this.offset + 3000 ? off : this.offset + Math.min(1, (off - this.offset) * 0.02);
@@ -73,7 +77,7 @@ export class RemoteHunter {
   update(dt) {
     const h = this.h, buf = this.buf;
     if (!buf.length) return;
-    const t = performance.now() - this.offset - DELAY;
+    const t = this.playTime();
     while (buf.length > 2 && buf[1].c <= t) buf.shift();
     const a = buf[0], b = buf[1] || a;
     const k = b === a ? 0 : Math.min(1, Math.max(0, (t - a.c) / Math.max(1, b.c - a.c)));
@@ -102,11 +106,17 @@ export class RemoteHunter {
   }
 }
 
-// Stands in for the monster while the co-op field has none.
+// Stands in for the monster in the multiplayer field: carries the opponent's position and health for lock-on and the top bar.
 export class NoMonster {
   constructor() {
-    this.pos = new THREE.Vector3(0, 0, 1e4); this.lockPoint = this.pos; this.events = []; this.hurt = []; this.broken = {}; this.partDmg = {};
-    this.hp = this.maxHp = 1; this.enraged = 0; this.dead = false; this.aware = false; this.area = -1; this.state = 'none'; this.f = 0;
+    this.pos = new THREE.Vector3(0, 0, 1e4); this.lockPoint = new THREE.Vector3(0, 0, 1e4); this.events = []; this.hurt = []; this.broken = {}; this.partDmg = {};
+    this.hp = this.maxHp = 100; this.enraged = 0; this.dead = false; this.aware = false; this.area = -1; this.state = 'none'; this.f = 0;
   }
   update() {}
+  follow(mate, areaId) {
+    this.aware = !!mate?.visible; this.area = areaId;
+    if (!mate) return;
+    this.pos.copy(mate.pos); this.lockPoint.set(mate.pos.x, mate.pos.y + 1.2, mate.pos.z);
+    this.hp = mate.hp;
+  }
 }

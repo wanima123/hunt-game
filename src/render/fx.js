@@ -130,7 +130,7 @@ export class DamageNumbers {
   add(p, value, opts = {}) {
     const el = document.createElement('div');
     el.className = 'dmg' + (opts.weak ? ' weak' : '') + (opts.big ? ' big' : '');
-    el.textContent = Math.round(value);
+    el.textContent = typeof value === 'string' ? value : Math.round(value);
     this.container.appendChild(el);
     this.items.push({ el, p: p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.6, 0.3, (Math.random() - 0.5) * 0.6)), t: 0 });
   }

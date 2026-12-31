@@ -12,7 +12,7 @@ const ERRORS = {
   timeout: '相手につながりませんでした。2人とも同じWi-Fiにするか、別の回線でお試しください。',
   nat: '今の回線の組み合わせではつながりませんでした。2人とも同じWi-Fiにするか、別の回線でお試しください。',
   version: 'ゲームの版が違います。2人ともページを再読み込みしてから、もう一度お試しください。',
-  browser: 'このブラウザでは協力プレイを使えません。SafariやChromeで開いてください。',
+  browser: 'このブラウザではマルチプレイを使えません。SafariやChromeで開いてください。',
 };
 
 const CSS = `
@@ -69,7 +69,7 @@ export class CoopUI {
 
   async _share() {
     const url = `${location.origin}${location.pathname}?room=${this.detail}`;
-    const text = `HUNTの協力プレイ、合言葉は ${this.detail}`;
+    const text = `HUNTのマルチプレイ、合言葉は ${this.detail}`;
     try {
       if (navigator.share) { await navigator.share({ text, url }); return; }
       await navigator.clipboard.writeText(`${text}\n${url}`);
@@ -82,18 +82,18 @@ export class CoopUI {
     const dots = [0, 1, 2, 3].map((i) => (this.code[i] ? esc(this.code[i]) : '<i>・</i>')).join('');
     let main;
     if (m === 'menu') {
-      main = `<div class="co-main"><section class="mu-panel co-card"><h3>部屋を作る</h3><p>4桁の合言葉が出ます。仲間に伝えてください。</p><button type="button" class="mu-btn" data-co="host">部屋を作る</button><p>回線の情報（IPアドレス）が相手の端末に伝わります。知り合いとだけ遊んでください。</p></section>
+      main = `<div class="co-main"><section class="mu-panel co-card"><h3>部屋を作る</h3><p>4桁の合言葉が出ます。相手に伝えてください。</p><button type="button" class="mu-btn" data-co="host">部屋を作る</button><p>回線の情報（IPアドレス）が相手の端末に伝わります。知り合いとだけ遊んでください。</p></section>
         <section class="mu-panel co-card"><h3>合言葉で入る</h3><div class="co-code" aria-live="polite">${dots}</div>
         <div class="co-pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map((n) => `<button type="button" data-co="digit" data-n="${n}">${n}</button>`).join('')}</div>
         <div class="co-row"><button type="button" class="mu-btn ghost" data-co="del">消す</button><button type="button" class="mu-btn" data-co="join" ${this.code.length === 4 ? '' : 'disabled'}>入る</button></div></section></div>`;
     } else if (m === 'waiting') {
-      main = `<div class="co-main one"><section class="mu-panel co-card"><h3>合言葉</h3><div class="co-code big">${esc(this.detail)}</div><p><span class="co-wait"></span>仲間を待っています。この画面を開いたままにしてください。</p>
+      main = `<div class="co-main one"><section class="mu-panel co-card"><h3>合言葉</h3><div class="co-code big">${esc(this.detail)}</div><p><span class="co-wait"></span>相手を待っています。この画面を開いたままにしてください。</p>
         <div class="co-row"><button type="button" class="mu-btn ghost" data-co="cancel">やめる</button><button type="button" class="mu-btn" data-co="share">合言葉を送る</button></div></section></div>`;
     } else if (m === 'error') {
       main = `<div class="co-main one"><section class="mu-panel co-card"><h3>つながりませんでした</h3><p>${ERRORS[this.detail] || ERRORS.server}</p><button type="button" class="mu-btn" data-co="cancel">もどる</button></section></div>`;
     } else {
-      main = `<div class="co-main one"><section class="mu-panel co-card"><h3>${m === 'joining' ? '仲間につないでいます' : '部屋を用意しています'}</h3><p><span class="co-wait"></span>少しお待ちください</p><button type="button" class="mu-btn ghost" data-co="cancel">やめる</button></section></div>`;
+      main = `<div class="co-main one"><section class="mu-panel co-card"><h3>${m === 'joining' ? '相手につないでいます' : '部屋を用意しています'}</h3><p><span class="co-wait"></span>少しお待ちください</p><button type="button" class="mu-btn ghost" data-co="cancel">やめる</button></section></div>`;
     }
-    this.root.innerHTML = `<div class="co-top"><h2>協力プレイ</h2><span>試作版：2人で同じ場所を動き回れます。モンスターはまだいません。</span><button type="button" class="mu-btn ghost" data-co="back">拠点へ</button></div>${main}`;
+    this.root.innerHTML = `<div class="co-top"><h2>マルチプレイ</h2><span>試作版：2人で手合わせができます。装備の強さは同じ条件になります。</span><button type="button" class="mu-btn ghost" data-co="back">拠点へ</button></div>${main}`;
   }
 }

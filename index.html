@@ -121,6 +121,7 @@
   .mm[hidden] { display: none; }
   #mate-tag { position: fixed; left: 0; top: 0; z-index: 3; pointer-events: none; padding: 2px 8px; border-radius: 10px; background: rgba(0,0,0,.5); border: 1px solid rgba(127,211,234,.6); color: #d6f3fb; font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
   #mate-tag[hidden] { display: none; }
+  #hud:has(.banner.show) ~ #mate-tag { opacity: 0; }
   /* Perfect-evade flash: cool blue edge glow that fades out. */
   #pd-flash { position: fixed; inset: 0; pointer-events: none; z-index: 6; opacity: 0;
     background: radial-gradient(ellipse at center, rgba(120,200,255,0) 45%, rgba(90,180,255,.55) 100%);

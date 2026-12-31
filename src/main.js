@@ -22,6 +22,7 @@ import { ResultUI, TitleUI } from './meta/result.js';
 import { InstallGuide } from './meta/install.js';
 import { CoopUI } from './meta/coop.js';
 import { CoopLink } from './net/link.js';
+import { Duel, OUT, DUEL_HP, DUEL_POTIONS } from './net/duel.js';
 import { PoseSender, RemoteHunter, NoMonster } from './net/remote.js';
 import { rollRewards } from './meta/rewards.js';
 import { Carving } from './meta/carve.js';
@@ -70,7 +71,7 @@ const MAX_FAINTS = 3;
 function addTrauma(x) { cam.trauma = Math.min(1, cam.trauma + x); }
 
 function toggleLock() {
-  if (coop) { hud.showBanner('ここにモンスターはいません', 1.2, 'small'); return; }
+  if (coop && !coop.mate) { hud.showBanner('相手がいません', 1.2, 'small'); return; }
   const canLock = !monster.dead && (player.pos.distanceTo(monster.pos) < 70 || state.spotted);
   if (!cam.locked && !canLock && !monster.dead) hud.showBanner(`近くに${state.monsterName || '錆竜'}がいない`, 1.2, 'small');
   cam.locked = !cam.locked && canLock;
@@ -257,6 +258,10 @@ function handleCombat(evts) {
       particles.burst(e.pos, 14, { color: COL.sparkHot, speed: 7, size: 0.09, life: 0.25, grav: 5 });
     }
     if (e.type === 'guardBreak') { sfx.hurt(); addTrauma(0.4); state.hitstop = Math.max(state.hitstop, 6); hud.showBanner('ガードブレイク！', 1.2, 'rage'); }
+    if (e.type === 'duelTouch') { // my blade or arrow reached the opponent; the damage follows with their answer
+      state.hitstop = Math.max(state.hitstop, e.hitstop); addTrauma(e.shake); sfx.hit(e.strength * 0.7, false);
+      particles.burst(e.pos, 10 + Math.round(e.strength * 8), { color: COL.spark, speed: 8, size: 0.1, life: 0.28, grav: 6 });
+    }
     if (e.type === 'dodge') particles.burst(e.pos, 8, { color: new THREE.Color('#9fd8ff'), speed: 2, size: 0.2, life: 0.3, grav: 0 });
   }
 }
@@ -288,7 +293,7 @@ function simTick() {
   if (!carvingBusy) player.update({ input, camYaw: cam.yaw, lockTarget: cam.locked ? monster.lockPoint : null });
   else player.carvePose?.(1 - carving.busy / 54);
   monster.update(player);
-  const evts = coop ? [] : combat.step(player, monster, rng, world);
+  const evts = coop ? coop.duel?.step() || [] : combat.step(player, monster, rng, world);
   player.root.position.copy(player.pos);
   handleEvents();
   handleCombat(evts);
@@ -313,6 +318,7 @@ function frame(now) {
   fpsHist.push(dt); if (fpsHist.length > 60) fpsHist.shift();
   const running = state.started && !state.paused;
   if (running) {
+    if (coop) state.slowmo = 0; // both sides must run at the same speed
     const scale = state.slowmo > 0 ? 0.35 : 1;
     if (state.slowmo > 0) state.slowmo -= dt;
     acc += dt * scale;
@@ -329,7 +335,7 @@ function frame(now) {
   trail.push(player.bladeWorld[0], player.bladeWorld[4], !!sw && state.hitstop === 0, sw && sw.level >= 2 ? '#ffd08a' : '#fff4e0');
   particles.update(running ? dt * (state.hitstop > 0 ? 0.25 : 1) : 0);
   dmgNums.update(dt);
-  world.update(state.time, { x: player.pos.x, z: player.pos.z, r: 1.1, w: 1 }, { x: monster.pos.x, z: monster.pos.z, r: 3.2, w: 1 });
+  world.update(state.time, { x: player.pos.x, z: player.pos.z, r: 1.1, w: 1 }, { x: monster.pos.x, z: monster.pos.z, r: coop ? 1.1 : 3.2, w: 1 });
   if (world.events?.length) {
     for (const e of world.events) {
       const d = player.pos.distanceTo(e.pos);
@@ -339,7 +345,7 @@ function frame(now) {
     world.events.length = 0;
   }
   followSun(player.pos);
-  if (coop) updateMate(dt);
+  if (coop) { updateMate(dt); monster.follow(coop.mate, world.areaAt(player.pos.x, player.pos.z)); }
   // Lock-on reticle (screen space)
   let lockScreen = null;
   if (cam.locked) {
@@ -350,7 +356,7 @@ function frame(now) {
   hud.update(player, monster, lockScreen, dt, state.debug);
   touch?.update(player, cam.locked);
   if (monster.aware) state.spotted = true;
-  minimap.update(player, monster, state.spotted, coop?.mate?.visible ? coop.mate : null);
+  minimap.update(player, monster, state.spotted && !coop, coop?.mate?.visible ? coop.mate : null);
   if (state.debug) {
     const fps = 1 / (fpsHist.reduce((a, b) => a + b, 0) / fpsHist.length);
     hud.setDebug(`FPS ${fps.toFixed(0)} | draw ${renderer.info.render.calls} | tris ${(renderer.info.render.triangles / 1000).toFixed(0)}k\n` +
@@ -403,11 +409,11 @@ function clearActors() {
   player = monster = null; carving = null;
 }
 
-// ---- Co-op field (prototype): two hunters see each other; no monster, no rewards, nothing is saved. ----
-const COOP_FIELD = { id: 'coop', name: '協力の広場', monsterTitle: '', timeLimitSec: Infinity };
+// ---- Multiplayer field (prototype): two hunters spar; no monster, no rewards, nothing is saved. ----
+const COOP_FIELD = { id: 'coop', name: '手合わせの広場', monsterTitle: '', timeLimitSec: Infinity };
 const MATE_SOUND = { roll: (d) => sfx.roll(d), swing: (d) => sfx.swing(1.4, d), release: (d) => sfx.swing(1.5, d), arrowShot: (d) => sfx.swing(0.45, d) };
 const mateTag = document.getElementById('mate-tag');
-let coop = null, link = null; // coop: { sender, mate, timer } while in the field
+let coop = null, link = null; // coop: { sender, mate, duel, losses, wins, timer } while in the field
 
 function openLink(start) {
   link?.close();
@@ -416,10 +422,12 @@ function openLink(start) {
     onStatus: (s, d) => { if (l === link) coopUI.status(s, d); },
     onReady: (lo) => { if (l === link) mateJoined(lo, l.isHost); },
     onSnap: (m) => { if (l === link) coop?.mate?.push(m); },
+    onHit: (m) => { if (l === link) coop?.duel?.onHit(m); },
+    onResult: (m) => { if (l === link) duelResult(coop?.duel?.onResult(m)); },
     onGone: (why) => {
       if (l !== link || !coop) return;
       removeMate();
-      hud.showBanner(why === 'left' ? '仲間が広場を出ました' : '仲間との通信が切れました', 3, 'small');
+      hud.showBanner(why === 'left' ? '相手が広場を出ました' : '相手との通信が切れました', 3, 'small');
     },
   });
   start(l);
@@ -429,19 +437,49 @@ function mateJoined(lo, isHost) {
   if (!coop) {
     coopUI.hide(); camp.hide();
     startHunt('coop');
-    // Stand side by side.
-    const side = isHost ? -1.3 : 1.3;
-    player.pos.x += Math.cos(player.yaw) * side; player.pos.z -= Math.sin(player.yaw) * side;
-    coop = { sender: new PoseSender(player), mate: null, timer: setInterval(() => { if (link?.ready) link.send(coop.sender.packet(state.paused)); }, 50) };
+    player.maxHp = DUEL_HP; // equal terms: see duel.js
+    coop = { sender: new PoseSender(player), mate: null, duel: null, isHost, losses: 0, wins: 0, timer: setInterval(() => { if (link?.ready) link.send(coop.sender.packet(state.paused, coop.losses)); }, 50) };
   } else removeMate();
+  coop.losses = coop.wins = 0;
+  duelReady();
   coop.mate = new RemoteHunter(scene, world, lo);
-  hud.showBanner(TOUCH ? '仲間とつながりました' : '仲間とつながりました（クリックで操作）', 2.4, 'small');
+  coop.duel = new Duel(player, coop.mate, (m) => link?.send(m));
+  showScore();
+  hud.showBanner(TOUCH ? '手合わせ開始！' : '手合わせ開始！（クリックで操作）', 2.4, 'small');
+}
+
+// Full health at this hunter's end of the field, facing the other end.
+function duelReady() {
+  const yaw = world.spawn?.yaw || 0, ahead = coop.isHost ? 0 : 9;
+  player.pos.set(SPAWN.x + Math.sin(yaw) * ahead, 0, SPAWN.z + Math.cos(yaw) * ahead);
+  player.yaw = coop.isHost ? yaw : yaw + Math.PI;
+  cam.yaw = player.yaw; cam.locked = false;
+  player.hp = player.redHp = player.maxHp; player.stamina = player.maxStamina; player.potions = DUEL_POTIONS;
+  player.dead = false; player.setState('move', 1); player.iframes = 120;
+}
+
+function showScore() { document.querySelector('#hud .boss .name').textContent = `相手　${coop.wins}勝 ${coop.losses}敗`; }
+
+function duelFaint() {
+  const c = coop;
+  c.losses++; showScore();
+  cam.locked = false;
+  hud.showBanner('倒された…', 2.2, 'lose');
+  setTimeout(() => { if (coop === c && player?.dead) duelReady(); }, 2600);
+}
+
+function duelResult(r) {
+  if (!r) return;
+  if (r.outcome === OUT.hit) {
+    particles.burst(r.pos, 12, { color: COL.blood, speed: 5, size: 0.14, life: 0.4, grav: 12 });
+    dmgNums.add(r.pos, r.dmg, { weak: r.big, big: r.big });
+  } else dmgNums.add(r.pos, r.outcome === OUT.dodge ? '回避' : r.outcome === OUT.broke ? 'ガード崩し' : 'ガード', {});
 }
 
 function removeMate() {
   const m = coop?.mate;
   if (!m) return;
-  coop.mate = null; mateTag.hidden = true;
+  coop.mate = coop.duel = null; mateTag.hidden = true; cam.locked = false; player.aimHints = null;
   for (const o of [m.h.root, m.trail.mesh, m.h.arrows?.group]) if (o) disposeActor(o);
 }
 
@@ -456,6 +494,7 @@ function updateMate(dt) {
   const m = coop.mate;
   if (!m) return;
   m.update(dt);
+  if (m.losses > coop.wins) { coop.wins = m.losses; showScore(); cam.locked = false; hud.showBanner('相手を倒した！', 2.4, 'win'); }
   const d = player.pos.distanceTo(m.pos);
   for (const e of m.events.splice(0)) {
     MATE_SOUND[e]?.(d);
@@ -467,7 +506,7 @@ function updateMate(dt) {
   mateTag.hidden = !show;
   if (!show) return;
   mateTag.style.transform = `translate(${((v.x * 0.5 + 0.5) * innerWidth).toFixed(1)}px, ${((-v.y * 0.5 + 0.5) * innerHeight).toFixed(1)}px) translate(-50%, -100%)`;
-  const text = link?.silentFor > 2500 ? '仲間　通信待ち' : m.paused ? '仲間　一時停止中' : `仲間　${Math.round(d)}m・${Math.round(link?.ping || 0)}ms`;
+  const text = link?.silentFor > 2500 ? '相手　通信待ち' : m.paused ? '相手　一時停止中' : `相手　${Math.round(d)}m・${Math.round(link?.ping || 0)}ms`;
   if (mateTag.textContent !== text) mateTag.textContent = text;
 }
 
@@ -497,12 +536,13 @@ function startHunt(qid, testMode = false) {
   touch?.show(true); touch?.setWeapon(player.weaponType); touch?.setContext(null, 0);
   hud.setPrompt('');
   document.querySelector('#hud .boss .name').textContent = quest.monsterTitle || MONSTER.title;
-  state.monsterName = (quest.monsterTitle || MONSTER.title).replace(/^.*?(錆竜|沼蛸|豪猿).*$/, '$1');
+  state.monsterName = field ? '相手' : (quest.monsterTitle || MONSTER.title).replace(/^.*?(錆竜|沼蛸|豪猿).*$/, '$1');
   if (!TOUCH && !TEST && !field) input.requestLock(); // the co-op field opens without a click, which the browser requires
   hud.showBanner(quest.name || '狩猟開始', 2.2, 'small');
 }
 
 function faint() {
+  if (coop) { duelFaint(); return; }
   state.faints++;
   if (state.faints >= MAX_FAINTS) { finish(false, 'dead'); return; }
   hud.showBanner(`力尽きました…（残り ${MAX_FAINTS - state.faints} 回）`, 2.4, 'lose');
