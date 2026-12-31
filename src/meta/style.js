@@ -218,6 +218,7 @@ const CSS = `
 @keyframes mu-pulse { 50% { box-shadow: 0 3px 10px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,230,170,.35), 0 0 22px rgba(255,190,90,.45); } }
 
 /* ---------- compact phones (short landscape) ---------- */
+@media (max-height: 430px) { .mu-ver { top: calc(10px + var(--st)); bottom: auto; } } /* low screens: keep clear of the control hints */
 @media (max-height: 360px) {
   .mu-camp { grid-template-rows: 40px 1fr; gap: 6px; }
   .mu-head { height: 36px; } .mu-head.has-seg { height: 50px; }
